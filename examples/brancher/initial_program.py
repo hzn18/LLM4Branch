@@ -1,10 +1,12 @@
 import random
+import numpy as np
 
-def score_function(variable_features):
-    return random.random()
+USED_FEATURES = [1] # e.g. [1, 10, 77]
 
-# def score_function(variable_features):
-#     score = variable_features[37] * (4 * variable_features[15] + 7 * variable_features[68]
-#         + 5 * variable_features[80] + 3 * variable_features[86] + variable_features[45] 
-#         + 2 * variable_features[61] + variable_features[22] + 2 * variable_features[43])
-#     return score
+PARAMS = [0.5]
+
+BOUNDS = [[0, 1]]
+
+def score_function(variable_features, params):
+
+    return variable_features[:, 43] * params[0]

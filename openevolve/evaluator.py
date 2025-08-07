@@ -55,7 +55,7 @@ class Evaluator:
         self.task_pool = TaskPool(max_concurrency=config.parallel_evaluations)
 
         # Set up evaluation function if file exists
-        self._load_evaluation_function()
+        # self._load_evaluation_function()
 
         # Pending artifacts storage for programs
         self._pending_artifacts: Dict[str, Dict[str, Union[str, bytes]]] = {}
@@ -327,7 +327,7 @@ class Evaluator:
         # Create a coroutine that runs the evaluation function in an executor
         async def run_evaluation():
             loop = asyncio.get_event_loop()
-            return await loop.run_in_executor(None, self.evaluate_function, program_path)
+            return await loop.run_in_executor(None, self.evaluate_function, program_path, self.config.dataset)
 
         # Run the evaluation with timeout - let exceptions bubble up for retry handling
         result = await asyncio.wait_for(run_evaluation(), timeout=self.config.timeout)
@@ -361,6 +361,7 @@ class Evaluator:
                 return await self._direct_evaluate(program_path)
 
             module = importlib.util.module_from_spec(spec)
+            sys.modules["evaluation_module"] = module
             spec.loader.exec_module(module)
 
             # Check if cascade functions exist
@@ -372,7 +373,7 @@ class Evaluator:
 
                 async def run_stage1():
                     loop = asyncio.get_event_loop()
-                    return await loop.run_in_executor(None, module.evaluate_stage1, program_path)
+                    return await loop.run_in_executor(None, module.evaluate_stage1, program_path, self.config.dataset)
 
                 stage1_result = await asyncio.wait_for(run_stage1(), timeout=self.config.timeout)
                 stage1_eval_result = self._process_evaluation_result(stage1_result)
@@ -413,7 +414,7 @@ class Evaluator:
 
                 async def run_stage2():
                     loop = asyncio.get_event_loop()
-                    return await loop.run_in_executor(None, module.evaluate_stage2, program_path)
+                    return await loop.run_in_executor(None, module.evaluate_stage2, program_path, self.config.dataset)
 
                 stage2_result = await asyncio.wait_for(run_stage2(), timeout=self.config.timeout)
                 stage2_eval_result = self._process_evaluation_result(stage2_result)
@@ -452,6 +453,10 @@ class Evaluator:
             for name, value in stage2_eval_result.metrics.items():
                 if isinstance(value, (int, float)) and name != "error":
                     merged_metrics[name] = float(value)
+                elif name == "params":
+                    merged_metrics[name] = value
+
+            merged_result = merged_metrics
 
             # Merge artifacts
             merged_artifacts = {}
@@ -475,7 +480,7 @@ class Evaluator:
 
                 async def run_stage3():
                     loop = asyncio.get_event_loop()
-                    return await loop.run_in_executor(None, module.evaluate_stage3, program_path)
+                    return await loop.run_in_executor(None, module.evaluate_stage3, program_path, self.config.dataset)
 
                 stage3_result = await asyncio.wait_for(run_stage3(), timeout=self.config.timeout)
                 stage3_eval_result = self._process_evaluation_result(stage3_result)

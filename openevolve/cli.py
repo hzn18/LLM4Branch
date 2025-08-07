@@ -10,7 +10,7 @@ import sys
 from typing import Dict, List, Optional
 
 from openevolve import OpenEvolve
-from openevolve.config import Config, load_config
+from openevolve.config import Config, load_config, EvaConfig
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", "-c", help="Path to configuration file (YAML)", default=None)
 
     parser.add_argument("--output", "-o", help="Output directory for results", default=None)
+
+    parser.add_argument("--evaluator-config", help="MILP dataset config", default=None)
+
+    parser.add_argument("--cores-list", default=None)
+
+    parser.add_argument("--lock-dir", default=None)
+
+    parser.add_argument("--dataset", "-d", default='setcover')
 
     parser.add_argument(
         "--iterations", "-i", help="Maximum number of iterations", type=int, default=None
@@ -80,10 +88,9 @@ async def main_async() -> int:
 
     # Create config object with command-line overrides
     config = None
-    if args.api_base or args.primary_model or args.secondary_model:
+    if args.config:
         # Load base config from file or defaults
         config = load_config(args.config)
-
         # Apply command-line overrides
         if args.api_base:
             config.llm.api_base = args.api_base
@@ -96,6 +103,14 @@ async def main_async() -> int:
         if args.secondary_model:
             config.llm.secondary_model = args.secondary_model
             print(f"Using secondary model: {config.llm.secondary_model}")
+
+    evaluator_config = None
+    if args.evaluator_config:
+        if args.dataset not in ['setcover', 'cauctions', 'indset', 'facilities', 'file', 'user-define']:
+            raise ValueError(f"Error: Dataset '{args.dataset}' not recognized. Choose from 'setcover', 'cauctions', 'indset', or 'facilities'.")
+        
+        evaluator_config = EvaConfig.from_yaml(args.evaluator_config, args.dataset, args.cores_list, args.lock_dir) 
+        config.evaluator.dataset = evaluator_config
 
     # Initialize OpenEvolve
     try:

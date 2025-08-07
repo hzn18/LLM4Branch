@@ -42,16 +42,16 @@ class LLMConfig(LLMModelConfig):
     """Configuration for LLM models"""
 
     # API configuration
-    api_base: str = "https://api.openai.com/v1"
+    key_set: Dict[str, Dict[str, int]] = None
 
     # Generation parameters
     system_message: Optional[str] = "system_message"
     temperature: float = 0.7
     top_p: float = 0.95
-    max_tokens: int = 4096
+    max_tokens: int = 50000
 
     # Request parameters
-    timeout: int = 60
+    timeout: int = 600
     retries: int = 3
     retry_delay: int = 5
 
@@ -71,6 +71,8 @@ class LLMConfig(LLMModelConfig):
     primary_model_weight: float = None
     secondary_model: str = None
     secondary_model_weight: float = None
+    evaluator_model: str = None
+    evaluator_model_weight: float = None
 
     def __post_init__(self):
         """Post-initialization to set up model configurations"""
@@ -80,6 +82,10 @@ class LLMConfig(LLMModelConfig):
             self.models.append(LLMModelConfig())
         if self.primary_model:
             self.models[0].name = self.primary_model
+            for llm_api in self.key_set.values():
+                if self.models[0].name == llm_api["model_name"]:
+                    self.models[0].api_base = llm_api["api_base"]
+                    self.models[0].api_key = llm_api["api_key"]
         if self.primary_model_weight:
             self.models[0].weight = self.primary_model_weight
 
@@ -88,8 +94,24 @@ class LLMConfig(LLMModelConfig):
             self.models.append(LLMModelConfig())
         if self.secondary_model:
             self.models[1].name = self.secondary_model
+            for llm_api in self.key_set.values():
+                if self.models[1].name == llm_api["model_name"]:
+                    self.models[1].api_base = llm_api["api_base"]
+                    self.models[1].api_key = llm_api["api_key"]
         if self.secondary_model_weight:
             self.models[1].weight = self.secondary_model_weight
+
+        if (self.evaluator_model or self.evaluator_model_weight) and len(self.evaluator_models) < 1:
+            # Ensure we have a second model
+            self.evaluator_models = [LLMModelConfig()]
+        if self.evaluator_model:
+            self.evaluator_models[0].name = self.evaluator_model
+            for llm_api in self.key_set.values():
+                if self.evaluator_models[0].name == llm_api["model_name"]:
+                    self.evaluator_models[0].api_base = llm_api["api_base"]
+                    self.evaluator_models[0].api_key = llm_api["api_key"]
+        if self.evaluator_model_weight:
+            self.evaluator_models[0].weight = self.evaluator_model_weight
 
         # If no evaluator models are defined, use the same models as for evolution
         if not self.evaluator_models or len(self.evaluator_models) < 1:
@@ -97,8 +119,7 @@ class LLMConfig(LLMModelConfig):
 
         # Update models with shared configuration values
         shared_config = {
-            "api_base": self.api_base,
-            "api_key": self.api_key,
+            "key_set": self.key_set,
             "temperature": self.temperature,
             "top_p": self.top_p,
             "max_tokens": self.max_tokens,
@@ -181,7 +202,7 @@ class DatabaseConfig:
     diversity_reference_size: int = 20  # Size of reference set for diversity calculation
 
     # Migration parameters for island-based evolution
-    migration_interval: int = 50  # Migrate every N generations
+    migration_interval: int = 500  # Migrate every N generations
     migration_rate: float = 0.1  # Fraction of population to migrate
 
     # Random seed for reproducible sampling
@@ -193,6 +214,47 @@ class DatabaseConfig:
     cleanup_old_artifacts: bool = True
     artifact_retention_days: int = 30
 
+class EvaConfig:
+    # 修改 __init__，让它直接接收配置
+    def __init__(self, **config_data):
+        self._config = config_data
+
+    @classmethod
+    def from_yaml(cls, file_path: str, dataset: str, cores_list: List[int], lock_dir: str):
+        if not os.path.exists(file_path):
+            raise FileNotFoundError(f"配置文件未找到: {file_path}")
+        
+        with open(file_path, 'r', encoding='utf-8') as f:
+            config = yaml.safe_load(f)
+        
+        full_config = config.copy() 
+        full_config.update(config.get(dataset, {})) 
+        
+        # 移除其他数据集的键
+        for dataset_key in ['setcover', 'cauctions', 'indset', 'facilities', 'file', 'user-define']:
+            if dataset_key in full_config:
+                del full_config[dataset_key]
+
+        full_config['dataset'] = dataset
+        start, end = cores_list.split('-')
+        full_config['cores_list'] = list(range(int(start), int(end)+1))
+        full_config['lock_dir'] = lock_dir
+        return cls(**full_config)
+
+    def __deepcopy__(self, memo):
+        return self.as_dict()
+
+    def as_dict(self):
+        """返回内部配置字典的副本。"""
+        return self._config.copy()
+
+    def get(self, key, default=None):
+        return self._config.get(key, default)
+
+    def __getattr__(self, name):
+        if name in self._config:
+            return self._config[name]
+        raise AttributeError(f"'{self.__class__.__name__}' 对象中没有名为 '{name}' 的配置项")
 
 @dataclass
 class EvaluatorConfig:
@@ -222,6 +284,12 @@ class EvaluatorConfig:
     enable_artifacts: bool = True
     max_artifact_storage: int = 100 * 1024 * 1024  # 100MB per program
 
+    # Dataset
+    dataset: Optional[EvaConfig] = None
+
+    def __post_init__(self):
+        if self.dataset is not None and isinstance(self.dataset, dict):
+            self.dataset = EvaConfig(**self.dataset)
 
 @dataclass
 class Config:
@@ -257,7 +325,7 @@ class Config:
         """Create configuration from a dictionary"""
         # Handle nested configurations
         config = Config()
-
+        
         # Update top-level fields
         for key, value in config_dict.items():
             if key not in ["llm", "prompt", "database", "evaluator"] and hasattr(config, key):
@@ -266,12 +334,17 @@ class Config:
         # Update nested configs
         if "llm" in config_dict:
             llm_dict = config_dict["llm"]
+            with open(llm_dict["key_set"], 'r', encoding='utf-8') as f:
+                llm_api_config = yaml.safe_load(f)
+            llm_dict["key_set"] = llm_api_config
+            
             if "models" in llm_dict:
                 llm_dict["models"] = [LLMModelConfig(**m) for m in llm_dict["models"]]
             if "evaluator_models" in llm_dict:
                 llm_dict["evaluator_models"] = [
                     LLMModelConfig(**m) for m in llm_dict["evaluator_models"]
                 ]
+            # 
             config.llm = LLMConfig(**llm_dict)
         if "prompt" in config_dict:
             config.prompt = PromptConfig(**config_dict["prompt"])

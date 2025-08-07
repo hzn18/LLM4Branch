@@ -77,14 +77,19 @@ FULL_REWRITE_USER_TEMPLATE = """# Current Program Information
 ```
 
 # Task
-Rewrite the program to improve its performance on the specified metrics.
+Rewrite the score function in the program to improve its performance on the specified metrics.
 Provide the complete new program code.
 
 IMPORTANT: Make sure your rewritten program maintains the same inputs and outputs
 as the original program, but with improved internal implementation.
 
+Note: In you code, you must write three line at the front with format: 
+1. "USED_FEATURES = []" (list, including the indices you used in score function, As for unused features, you must exclude them from USED_FEATURES.) 
+2. "PARAMS = []" (list, extract the hyperparameter to this list)
+3. "BOUNDS = [[]]" (list[list], the bound of all hyperparameter, for example, BOUNDS = [[0, 1], [-1, 3]], the first parameter has min 0, and max1, the second parameter has min -1, max 3. Attention! the list must have the format as [[0, 1], [-1, 3]]. Format as [0, 1] * 10 is not allowed)
+
 ```{language}
-# Your rewritten program here
+# Your rewritten score function here
 ```
 """
 

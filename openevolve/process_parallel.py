@@ -7,6 +7,7 @@ import logging
 import multiprocessing as mp
 import pickle
 import signal
+import re
 import time
 from concurrent.futures import ProcessPoolExecutor, Future
 from dataclasses import dataclass, asdict
@@ -212,7 +213,13 @@ def _run_iteration_worker(
         child_metrics = asyncio.run(
             _worker_evaluator.evaluate_program(child_code, child_id)
         )
-        
+
+        if 'params' in child_metrics.keys():
+            new_params = child_metrics.pop('params')
+            replacement_part = f'PARAMS = {new_params}'
+            pattern = r'PARAMS\s*=\s*\[.*\]'
+            child_code = re.sub(pattern, replacement_part, child_code)
+
         # Get artifacts
         artifacts = _worker_evaluator.get_pending_artifacts(child_id)
         
@@ -452,8 +459,8 @@ class ProcessParallelController:
                     # Check migration
                     if self.database.should_migrate():
                         logger.info(f"Performing migration at iteration {completed_iteration}")
-                        self.database.migrate_programs()
-                        self.database.log_island_status()
+                        #self.database.migrate_programs()
+                        #self.database.log_island_status()
                     
                     # Log progress
                     logger.info(

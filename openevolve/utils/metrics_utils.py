@@ -19,9 +19,17 @@ def safe_numeric_average(metrics: Dict[str, Any]) -> float:
     if not metrics:
         return 0.0
 
+    if "combined_score" in metrics.keys():
+        try:
+            combined_score = float(metrics["combined_score"])
+            if not (combined_score != combined_score):  # Check for NaN (NaN != NaN is True)
+                return combined_score
+        except (ValueError, TypeError, OverflowError):
+            pass
+
     numeric_values = []
-    for value in metrics.values():
-        if isinstance(value, (int, float)):
+    for key, value in metrics.items():
+        if isinstance(value, (int, float)) and "score" in key: # Only consider keys with "score"
             try:
                 # Convert to float and check if it's a valid number
                 float_val = float(value)

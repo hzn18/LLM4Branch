@@ -95,6 +95,8 @@ class OpenEvolve:
         # Set up logging
         self._setup_logging()
 
+        logger.info(config.evaluator.dataset._config)
+
         # Set random seed for reproducibility if specified
         if self.config.random_seed is not None:
             import random
@@ -291,8 +293,8 @@ class OpenEvolve:
 
                 signal.signal(signal.SIGINT, force_exit_handler)
 
-            signal.signal(signal.SIGINT, signal_handler)
-            signal.signal(signal.SIGTERM, signal_handler)
+            # signal.signal(signal.SIGINT, signal_handler)
+            # signal.signal(signal.SIGTERM, signal_handler)
 
             self.parallel_controller.start()
 
@@ -350,6 +352,20 @@ class OpenEvolve:
                     )
                     best_program = best_by_combined
 
+        # save top program
+        top_programs = []
+
+        for island_id in range(self.config.database.num_islands):
+            top_programs = top_programs + self.database.get_top_programs(n = 3, metric="combined_score", island_idx = island_id)
+        
+        sorted_programs = sorted(
+            top_programs,
+            key=lambda p: p.metrics["combined_score"],
+            reverse=True,
+        )
+
+        self._save_programs(sorted_programs[:10])
+
         if best_program:
             logger.info(
                 f"Evolution complete. Best program has metrics: "
@@ -360,6 +376,7 @@ class OpenEvolve:
         else:
             logger.warning("No valid programs found during evolution")
             return None
+        
 
     def _log_iteration(
         self,
@@ -476,6 +493,52 @@ class OpenEvolve:
         final_iteration = start_iteration + max_iterations - 1
         if final_iteration > 0 and final_iteration % self.config.checkpoint_interval == 0:
             self._save_checkpoint(final_iteration)
+
+    def _save_programs(self, programs: Optional[Program] = None) -> None:
+        """
+        Save the top programs
+
+        Args:
+            programs: top programs 
+        """
+        if not programs:
+            logger.warning("No top programs found to save")
+            return
+
+        top_dir = os.path.join(self.output_dir, "top")
+        os.makedirs(top_dir, exist_ok=True)
+
+        # Use the extension from the initial program file
+        top_info = {}
+        for program in programs:
+            filename = f"{program.id}{self.file_extension}"
+            code_path = os.path.join(top_dir, filename)
+
+            with open(code_path, "w") as f:
+                f.write(program.code)
+
+            top_info[program.id] = {
+                "generation": program.generation,
+                "iteration": program.iteration_found,
+                "timestamp": program.timestamp,
+                "parent_id": program.parent_id,
+                "metrics": program.metrics,
+                "language": program.language,
+                "saved_at": time.time(),
+            } 
+
+        # Save complete program info including metrics
+        info_path = os.path.join(top_dir, "top_program_info.json")
+        with open(info_path, "w") as f:
+            import json
+
+            json.dump(
+                top_info,
+                f,
+                indent=2,
+            )
+
+        logger.info(f"Saved top program to {code_path} with program info to {info_path}")
 
     def _save_best_program(self, program: Optional[Program] = None) -> None:
         """

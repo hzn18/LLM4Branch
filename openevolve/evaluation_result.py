@@ -16,15 +16,15 @@ class EvaluationResult:
     while adding a side-channel for arbitrary artifacts (text or binary data).
     """
 
-    metrics: Dict[str, float]  # mandatory - existing contract
+    metrics: Dict[str, Union[list, float]]  # mandatory - existing contract
     artifacts: Dict[str, Union[str, bytes]] = field(default_factory=dict)  # optional side-channel
 
     @classmethod
-    def from_dict(cls, metrics: Dict[str, float]) -> "EvaluationResult":
+    def from_dict(cls, metrics: Dict[str, Union[list, float]]) -> "EvaluationResult":
         """Auto-wrap dict returns for backward compatibility"""
         return cls(metrics=metrics)
 
-    def to_dict(self) -> Dict[str, float]:
+    def to_dict(self) -> Dict[str, Union[list, float]]:
         """Backward compatibility - return just metrics"""
         return self.metrics
 

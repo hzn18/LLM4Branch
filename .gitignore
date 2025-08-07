@@ -1,9 +1,13 @@
 results/
 examples/lm_eval/prompts/system_message.txt
 examples/lm_eval/prompts/evaluator_system_message.txt
+examples/brancher/output
 my_key_set.yaml
-
+./tests/test_api.py
+./tests/test_ecole.py
 data
+examples/brancher/result
+tmp
 
 # Python
 __pycache__/
